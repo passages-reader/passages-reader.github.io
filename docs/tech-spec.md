@@ -48,7 +48,7 @@ Scripts are loaded as classic `<script>` tags, in a fixed order, and share globa
 | `js/data.js` | `parseCSV`, `loadLibrary`, `loadBook`, `parseLocation`, `bookMeta`. |
 | `js/taste.js` | `Taste` object: learns per-feature scores from reader actions and picks the next passage. |
 | `js/sitting.js` | `Sitting` object: counts passages per sitting (30 minutes away starts a new one), remembers authors met and which works caught interest, for the pause card. |
-| `js/daily.js` | `Daily` object: passage of the day, return-visit tracking, and the home-screen tip wording. |
+| `js/daily.js` | `Daily` object: passage of the day (and its calendar), return-visit tracking, home-screen install (Android one-tap event, iPhone/in-app detection). |
 | `js/shareimage.js` | `ShareImage.make(p)`: draws a passage as a 1080×1920 PNG on a canvas, in the current theme: wordmark with clay dot, drawn pilcrow, the passage (largest size that fits; poems keep their lines, wrapped lines get a hanging indent), title, author and year, "Read the whole … free" (or "More poems like this, free" when `p.whole` is set) and the site address. |
 | `js/editor.js` | Editor mode (`#editor`): Keep / Maybe / Cut / Note bar on each card; in the About panel, "Why this passage" and "About the book" can be edited in place (Edit, Save, Undo edit). Verdicts and edited notes are stored under `reviews`, edited premises under `bookEdits` (per work, so one edit applies to every passage from it). Export gives one CSV: `id, verdict, comment, new_note, new_premise, …`, with edited premises as rows whose id is `book:<work id>`. |
 | `js/feed.js` | Builds and runs the feed, the welcome card, the About / Saved / Settings panels, sharing, keyboard. |
@@ -102,7 +102,10 @@ Scripts are loaded as classic `<script>` tags, in a fixed order, and share globa
 | `translation` | Optional; enables the "Show translation" toggle (labelled AI translation). |
 | `status` | `keep` / `maybe` / `cut`, set from review (`tools/apply_reviews.py`). `cut` rows are hidden. `maybe` rows are shown, but never among the first three cards or as the passage of the day, and about half as often otherwise. |
 
-### 3.3 `data/books/<id>.json`
+### 3.3 `data/calendar.csv`
+`date` (MM-DD) · `kind` (`born` / `published` / `season`) · `author` (for `born`, exactly as in books.csv) · `books` (space-separated ids otherwise) · `line` (shown under the label) · `source` (not shown). Loaded with the library; a missing file just means no calendar. 38 dates as of Dec 2026, birthdays only (no death dates), New Style dates for Russian writers, years left out where sources disagree (Hughes, Chopin).
+
+### 3.4 `data/books/<id>.json`
 ```json
 {
   "id": "pride-and-prejudice",
@@ -129,7 +132,8 @@ Sizes range from about 2 KB (a poem) to about 2 MB (*Anna Karenina*). A book fil
    - builds `remaining`, the passages matching `Store.languages()` and `Store.kinds()`, minus any marked "Not for me". If the filters exclude everything, it falls back to all passages except the "Not for me" ones;
    - if the URL has `#p=<id>`, adds that passage first (share links, "Back" from the reader);
    - on a first visit (`seenWelcome` not set), adds the welcome card from `<template id="welcome-template">`: first in the feed, or second after a shared passage. It's then marked as seen;
-   - on the first visit of each day (no `#p=` link), adds the **passage of the day** with a small "Passage of the day" label: chosen by the date from the reader's filtered passages, skipping finished works, so everyone with the same settings sees the same one (`Daily.passageOfTheDay`, remembered under `dailyShown`). On a first visit it comes right after the welcome card;
+   - on the first visit of each day (no `#p=` link), adds the **passage of the day** with a small "Passage of the day" label: chosen by the date from the reader's filtered passages, skipping finished works, so everyone with the same settings sees the same one (`Daily.passageOfTheDay`, remembered under `dailyShown`). If today is in `data/calendar.csv`, it is picked the same way from that writer's or those works' passages, and the calendar line appears under the label ("Emily Dickinson was born on this day in 1830."); `todaysPassage(date)` sets `todaysPassage.line`.
+   - **Coming back** (`comeBackBlock`, on the "Done for now" screen and the end card): "Tomorrow's passage arrives at midnight: …" with a spoiler-free hint from `tomorrowHint()` (the birthday if tomorrow is one, else form and year), then `homeScreenOffer()`: inside Instagram/Facebook/TikTok, how to open it in the real browser (plus copy link); on Android, a one-tap button when Chrome has sent `beforeinstallprompt` (caught in daily.js; instructions until it arrives, and the button swaps in if it arrives later); on iPhone, two steps with Safari's Share icon; nothing on computers or when already opened from the home screen. The same offer appears in Settings → On your phone and in the welcome-back tip. There is no service worker: Chrome only sends the one-tap event when it judges the site installable, so some Android visitors will see the written steps instead. On a first visit it comes right after the welcome card;
    - calls `addMore()`, which adds cards in batches of 4, each chosen by `Taste.pickNext()`; when nothing is left, it adds the end card ("Start again");
    - for new visitors (`seenHint` not set), sets up the first-visit tutorial (below).
 3. A single IntersectionObserver (60% visible) handles three things:
@@ -331,6 +335,8 @@ Everything goes through `Store.get` / `Store.set`, which serialize to JSON and a
 | `tonight/open`, `tonight-another/<kind>`, `tonight-read/<book>` | Bradbury Challenge page opened; another pick asked for; a pick opened in the reader |
 | `elsewhere/open/<book>`, `elsewhere/place/<place>`, `elsewhere/<where>/<book>` | "Prefer paper or an e-reader?" opened; place tab changed (`us`, `br`, `uk`, `other`); a link tapped (`ebook`, `libby`, `worldcat`, `bookshop`, `bookshop-uk`, `estante`) |
 | `daily-again/<passage>` | "Today's passage" tapped in Your reading |
+| `install/<outcome>/<where>`, `install/installed` | One-tap "Add to home screen" answered (`accepted`/`dismissed`; `done`, `end-card`, `settings`, `welcome-back`); app installed |
+| `in-app/<app>/<where>`, `in-app/copied` | "You're reading inside Instagram…" notice shown; link copied from it |
 | `instagram/<where>` | Instagram link tapped: `welcome`, `done` ("Done for now" screen), `end-card`, `settings`, `about` |
 | `reread/<book>` | "Read it again" (About panel) or a Finished work tapped |
 | `why/<passage>/<answer>` | Answer to "What caught you?" after a save (`imagery`, `voice`, `idea`, `feeling`, `not-sure`) |

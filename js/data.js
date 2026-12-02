@@ -3,6 +3,7 @@
 
    books.csv     one row per work (title, author, premise...)
    passages.csv  one row per passage (text, note, location...)
+   calendar.csv  dates with a reason (a birthday, Halloween...) for the passage of the day
    books/*.json  the full text of each work, split into chapters
    ============================================================ */
 
@@ -40,15 +41,17 @@ async function fetchText(url) {
 // Loads books + passages. Returns { books: {id: book}, passages: [...] }.
 // Passages whose status is "cut" are left out, so you can hide one without deleting it.
 async function loadLibrary() {
-  const [booksText, passagesText] = await Promise.all([
+  const [booksText, passagesText, calendarText] = await Promise.all([
     fetchText(CONFIG.booksCsv), fetchText(CONFIG.passagesCsv),
+    fetchText(CONFIG.calendarCsv).catch(() => "date\n"),     // the site still works without it
   ]);
   const books = {};
   for (const b of parseCSV(booksText)) books[b.id] = b;
   const passages = parseCSV(passagesText)
     .filter(p => p.status !== "cut" && books[p.book])
     .map(p => ({ ...p, bookInfo: books[p.book] }));
-  return { books, passages };
+  const calendar = parseCSV(calendarText);
+  return { books, passages, calendar };
 }
 
 // Loads one book's full text.

@@ -30,6 +30,7 @@ const CONFIG = {
   // Where the data lives (relative to the site root). You shouldn't need to touch these.
   booksCsv: "data/books.csv",
   passagesCsv: "data/passages.csv",
+  calendarCsv: "data/calendar.csv",
   booksFolder: "data/books/",
 };
 

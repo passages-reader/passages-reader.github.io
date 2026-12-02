@@ -32,6 +32,12 @@ If you don't see the change on the site, do a hard reload.
 - In `manifest.json`, change `"name"` and `"short_name"`.
 - Change the `<title>` in `index.html` and `about.html`.
 
+**Add or change a date in the "On this day" calendar.**
+- Open `data/calendar.csv`. One row per date (`MM-DD`), at most one row per date.
+- `kind` is `born`, `published` or `season`. For `born`, put the writer's name in `author`, spelled exactly as in `books.csv`; the passage comes from any of their works. Otherwise list work ids in `books`, separated by spaces.
+- `line` is the sentence shown under "Passage of the day". `source` is for you: where the date was checked (two sources that agree; if they disagree, leave the year out or skip the date).
+- If the reader's settings exclude every matching passage (no poems, say), that day falls back to the usual passage of the day.
+
 **Change the welcome note or the About page.**
 - The welcome note is the `<template id="welcome-template">` block in `index.html`.
 - The About page is `about.html`. The library page (`library.html`) builds itself from `books.csv`, so adding a work adds it there automatically.
@@ -122,6 +128,10 @@ Page names:
 | `elsewhere/open/<book>`, `elsewhere/<where>/<book>` | someone opened "Prefer paper or an e-reader?"; someone followed one of its links |
 | `elsewhere/place/<place>` | someone switched place (often means the time-zone guess was wrong) |
 | `daily-again/<passage>` | someone brought today's passage back from Your reading |
+| `install/accepted…`, `install/dismissed…` | someone answered the one-tap "Add to home screen" (Android), with where they saw it: `done`, `end-card`, `settings`, `welcome-back` |
+| `install/installed` | Passages was added to a home screen |
+| `in-app/<app>/<where>` | someone opened Passages inside Instagram, Facebook, TikTok… and saw "open it in your browser" |
+| `in-app/copied` | they copied the link from that notice |
 | `welcome/begin-button` | a new visitor tapped "Swipe up to begin" instead of swiping |
 | `tip/labels`, `tip/back` | tutorial tips shown (button labels; swipe down to go back) |
 | `reader-about/<book>` | someone opened ⓘ About inside the reader |

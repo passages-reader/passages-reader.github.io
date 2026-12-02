@@ -112,8 +112,7 @@ function renderFeed() {
     const daily = todaysPassage();
     if (daily && Daily.shouldShowToday()) {
       addCard(daily);
-      feedEl.lastElementChild.querySelector(".card-inner")
-        .prepend(el("p", { class: "daily-label" }, "Passage of the day"));
+      feedEl.lastElementChild.querySelector(".card-inner").prepend(...dailyLabel());
       remaining = remaining.filter(p => p.id !== daily.id);
       track("daily", daily.id);
     }
@@ -159,13 +158,114 @@ function maybeBackTip() {
 }
 
 // Today's passage: the same for everyone with the same settings, chosen by the date
-// from the reader's languages and forms, skipping finished works and "Not for me"
-function todaysPassage() {
+// from the reader's languages and forms, skipping finished works and "Not for me".
+// On a date in data/calendar.csv it comes from that writer or those works, if the
+// reader's settings allow one; todaysPassage.line then says why ("Emily Dickinson
+// was born on this day in 1830.").
+function todaysPassage(date = new Date()) {
   const langs = Store.languages(), kinds = Store.kinds(), nope = Taste.notForMe(), done = Store.finished();
   let pool = LIBRARY.passages.filter(p =>
     langs.includes(p.bookInfo.language) && kinds.includes(p.bookInfo.kind) && !nope.has(p.id));
   if (!pool.length) pool = LIBRARY.passages.filter(p => !nope.has(p.id));
-  return Daily.passageOfTheDay(pool.filter(p => !(p.book in done)));
+  pool = pool.filter(p => !(p.book in done));
+  todaysPassage.line = "";
+  const entry = Daily.calendarEntry(LIBRARY.calendar, date);
+  if (entry) {
+    const special = Daily.passageOfTheDay(pool.filter(p => Daily.matchesEntry(p, entry)), date);
+    if (special) { todaysPassage.line = entry.line; return special; }
+  }
+  return Daily.passageOfTheDay(pool, date);
+}
+
+// "Passage of the day", plus the calendar line when there is one
+function dailyLabel() {
+  return [el("p", { class: "daily-label" }, "Passage of the day"),
+    todaysPassage.line ? el("p", { class: "daily-line" }, todaysPassage.line) : null].filter(Boolean);
+}
+
+// A hint about tomorrow's passage that gives nothing away:
+// "Emily Dickinson was born on this day…" becomes "it’s Emily Dickinson’s birthday",
+// otherwise just the form and the year ("a novel from 1866").
+function tomorrowHint() {
+  const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+  const p = todaysPassage(tomorrow);
+  const line = todaysPassage.line;
+  todaysPassage(new Date());                       // put today's line back
+  if (!p) return null;
+  const entry = Daily.calendarEntry(LIBRARY.calendar, tomorrow);
+  if (line && entry?.kind === "born") return `it’s ${entry.author}’s birthday`;
+  const b = p.bookInfo;
+  const form = { novel: "a novel", story: "a short story", poem: "a poem" }[b.kind] || "a work";
+  return `${form} from ${b.year}`;
+}
+
+// What the "Done for now" screen, the end card and Settings offer for coming back:
+// tomorrow's hint, and a way onto the home screen that fits the reader's phone.
+function comeBackBlock(where) {
+  const hint = tomorrowHint();
+  const parts = [hint ? el("p", { class: "about-text muted tomorrow-line" },
+    "Tomorrow’s passage arrives at midnight: ", el("em", {}, hint), ".") : null];
+  parts.push(homeScreenOffer(where));
+  return parts.filter(Boolean);
+}
+
+// The home-screen part on its own (also used in the welcome-back tip)
+function homeScreenOffer(where) {
+  if (Daily.fromHomeScreen()) return null;
+  const app = Daily.inAppBrowser();
+  if (app) {
+    track("in-app", `${app}/${where}`);
+    return el("div", { class: "home-offer" },
+      el("p", { class: "home-offer-title" }, `You’re reading inside ${app}`),
+      el("p", { class: "about-text small" },
+        `Saves made here stay inside ${app}. To keep them, and to add Passages to your home screen, open it in your browser: tap `,
+        el("strong", {}, "⋯"), " at the top, then ", el("strong", {}, Daily.isIPhone() ? "Open in external browser" : "Open in Chrome"),
+        " (or “Open in browser”)."),
+      el("button", { class: "chip", onclick: (e) => {
+        navigator.clipboard?.writeText(location.origin + location.pathname)
+          .then(() => { e.target.textContent = "Link copied"; track("in-app", "copied"); })
+          .catch(() => { e.target.textContent = location.host; });
+      } }, "Or copy the link"));
+  }
+  if (Daily.installEvent || Daily.isAndroid()) {
+    const box = el("div", { class: "home-offer" },
+      el("p", { class: "home-offer-title" }, "Keep it on your home screen"));
+    const fill = () => {
+      box.querySelectorAll(":scope > :not(.home-offer-title)").forEach(n => n.remove());
+      if (Daily.installEvent) {
+        box.append(el("button", { class: "btn ghost home-btn", onclick: async () => {
+          const added = await Daily.install(where);
+          box.replaceChildren(el("p", { class: "about-text small" },
+            added ? "Added. Look for Passages on your home screen." : "No problem. It’s in Settings if you change your mind."));
+        } }, "Add to home screen"));
+      } else {
+        box.append(el("p", { class: "about-text small" }, "In Chrome, tap ", el("strong", {}, "⋮"),
+          " at the top right, then ", el("strong", {}, "Add to Home screen"), "."));
+      }
+    };
+    fill();
+    document.addEventListener("install-ready", fill, { once: true });   // the one-tap offer can arrive late
+    return box;
+  }
+  if (Daily.isIPhone()) {
+    return el("div", { class: "home-offer" },
+      el("p", { class: "home-offer-title" }, "Keep it on your home screen"),
+      el("ol", { class: "home-steps" },
+        el("li", {}, "In Safari, tap ", shareIcon(), " ", el("strong", {}, "Share"),
+          el("span", { class: "muted" }, " (on newer iPhones it’s inside the ", el("strong", {}, "⋯"), " menu)")),
+        el("li", {}, "Scroll down and tap ", el("strong", {}, "Add to Home Screen"))));
+  }
+  return null;                                     // computers: nothing to offer
+}
+
+// Safari's Share symbol, drawn small so it can sit in a sentence
+function shareIcon() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("class", "share-glyph"); svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = '<path d="M12 3v12M8 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M7 10H5v11h14V10h-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>';
+  return svg;
 }
 
 // "Today's passage" in Your reading: bring it back as the next card, without losing your place
@@ -178,7 +278,8 @@ function showTodaysPassage(p) {
     const top = feedEl.scrollTop;
     const current = cards.find(c => c.offsetTop + c.offsetHeight / 2 > top) || cards[0];
     target = card(p);
-    target.querySelector(".card-inner").prepend(el("p", { class: "daily-label" }, "Passage of the day"));
+    todaysPassage();                                                   // sets today's calendar line
+    target.querySelector(".card-inner").prepend(...dailyLabel());
     current ? current.after(target) : feedEl.append(target);
     viewObserver.observe(target);
     remaining = remaining.filter(x => x.id !== p.id);
@@ -457,6 +558,7 @@ function doneForNow(cardEl) {
   cardEl.querySelector(".card-inner").replaceChildren(
     el("p", { class: "end-title" }, "See you next time."),
     el("p", { class: "about-text muted" }, "Your saved passages and your place in each work will be here when you come back."),
+    ...comeBackBlock("done"),
     CONFIG.instagramUrl ? el("p", { class: "about-text muted small" }, "Until then, a passage a day on Instagram: ", instagramLink("done", CONFIG.instagramHandle)) : null,
     el("p", { class: "pause-choices" },
       el("button", { class: "linklike", onclick: () => { stopped = false; track("pause", "changed-mind"); addMore();
@@ -481,6 +583,7 @@ function endCard() {
       el("p", { class: "about-text muted" }, "More are added regularly. Did any of them make you want to read on? I'd love to know."),
       el("a", { class: "btn ghost", href: feedbackHref(), target: "_blank", rel: "noopener", onclick: () => track("feedback", "end-card") }, "Send feedback"),
       el("button", { class: "btn", onclick: () => { history.replaceState(null, "", location.pathname); renderFeed(); } }, "Start again"),
+      ...comeBackBlock("end-card"),
       CONFIG.instagramUrl ? el("p", { class: "about-text muted small" }, "A passage a day on Instagram: ", instagramLink("end-card", CONFIG.instagramHandle)) : null,
     ),
   );
@@ -787,10 +890,12 @@ function openSettings() {
     } }, "Reset what it has learned"),
     el("p", { class: "about-text muted small reset-note" }, "Resetting also brings back passages you marked “Not for me”."),
     Editor.settingsSection(),
-    (!Daily.fromHomeScreen() && Daily.homeScreenHowTo()) ? [
-      el("h3", { class: "about-label" }, "On your phone"),
-      el("p", { class: "about-text small" }, "Add Passages to your home screen and it opens like an app. " + Daily.homeScreenHowTo()),
-    ] : null,
+    (() => {                                       // phones only, and not if it's already on the home screen
+      const offer = homeScreenOffer("settings");
+      return offer ? [el("h3", { class: "about-label" }, "On your phone"),
+        el("p", { class: "about-text small" }, "On your home screen, Passages opens like an app, with a new passage every day."),
+        offer] : null;
+    })(),
     el("p", { class: "about-text muted small" },
       "Everything here (saves, settings, your place in each book) is stored in this browser only."),
     el("p", { class: "settings-links" },
@@ -809,8 +914,8 @@ function openSettings() {
 // home-screen tip once (only on phones, and not if they already use it from there)
 function afterLoad() {
   const returned = Daily.noteVisit();
-  const howTo = Daily.homeScreenHowTo();
-  if (!returned || !howTo || Daily.fromHomeScreen() || Editor.enabled() || Store.get("homeTipShown", false)) return;
+  if (!returned || Daily.fromHomeScreen() || Editor.enabled() || Store.get("homeTipShown", false)) return;
+  if (!Daily.isIPhone() && !Daily.isAndroid() && !Daily.inAppBrowser()) return;
   setTimeout(() => {
     Store.set("homeTipShown", true);
     track("home-tip", "shown");
@@ -820,8 +925,8 @@ function afterLoad() {
         el("button", { class: "why-close", "aria-label": "Close", onclick: () => box.remove() }, "×"),
       ),
       el("p", { class: "home-tip-text" }, "Add Passages to your home screen and it opens like an app, with your saves and your place in each book kept safe."),
-      el("p", { class: "home-tip-text muted" }, howTo),
-      el("button", { class: "chip", onclick: () => box.remove() }, "Got it"),
+      homeScreenOffer("welcome-back"),
+      el("button", { class: "chip", onclick: () => box.remove() }, "Not now"),
     );
     document.body.append(box);
     requestAnimationFrame(() => box.classList.add("show"));
